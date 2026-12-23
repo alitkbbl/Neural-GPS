@@ -122,21 +122,6 @@ pdflatex Manuscript.tex && bibtex Manuscript && pdflatex Manuscript.tex && pdfla
 
 ---
 
-## Citation
-
-```bibtex
-@misc{taghizadeh2026neuralgps,
-  title  = {Noise-Robust and Coverage-Aware Causal Bayesian Decoding of Hippocampal Place-Cell Ensembles During Spatial Navigation},
-  author = {Taghizadeh, Ali},
-  year   = {2026},
-  url    = {https://github.com/alitkbbl/Neural-GPS}
-}
-```
-
-When using the real hippocampal recordings, please also cite Grosmark & Buzsáki (2016, *Science*, 351:1440–1443) and `DANDI:000044` (v0.210812.1516).
-
----
-
 ## Contact
 
 Ali Taghizadeh — `alitaghi8308@gmail.com`
