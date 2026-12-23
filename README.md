@@ -5,6 +5,8 @@
 Ali Taghizadeh — Department of Mathematics and Computer Science, Amirkabir University of Technology (Tehran Polytechnic)  
 Contact: `alitaghi8308@gmail.com`
 
+> 📄 **Full methodology, derivations, and discussion:** **[Read the complete manuscript →](paper/journal/Manuscript.pdf)**
+
 ---
 
 ## Overview
