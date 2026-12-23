@@ -53,24 +53,25 @@ The pipeline spans three stages:
 
 ```text
 Neural-GPS/
-  README.md
-  requirements.txt
-  src/
-    phase1_simulation.py     # Stage I: 10-seed 2D synthetic benchmark
-    phase2_real_ca1.py       # Stage II: Real CA1 (DANDI:000044) benchmarks
-    phase3_ablation.py       # Stage III: Ablations, HPD coverage & localized noise
-  outputs/
-    phase1_sim/              # Stage I figures and metrics
-    phase2_real/             # Stage II figures and logs
-    phase3/                  # Stage III figures and audit reports
-  paper/
-    neural_gps.tex
-    references.bib
-    journal/
-      Manuscript.tex         # Final manuscript source
-      references.bib         # Verified BibTeX bibliography
-      fig*.pdf               # Vector publication figures
+├── README.md
+├── requirements.txt
+├── src/
+│   ├── phase1_simulation.py     # Stage I: 10-seed 2D synthetic benchmark
+│   ├── phase2_real_ca1.py       # Stage II: Real CA1 (DANDI:000044) benchmarks
+│   └── phase3_ablation.py       # Stage III: Ablations, HPD coverage & localized noise
+├── outputs/
+│   ├── phase1_sim/              # Stage I figures and metrics
+│   ├── phase2_real/             # Stage II figures and logs
+│   └── phase3/                  # Stage III figures and audit reports
+└── paper/
+    ├── neural_gps.tex
+    ├── references.bib
+    └── journal/
+        ├── Manuscript.tex       # Final manuscript source
+        ├── references.bib       # Verified BibTeX bibliography
+        └── fig*.pdf             # Vector publication figures    
 ```
+        
 
 ---
 
