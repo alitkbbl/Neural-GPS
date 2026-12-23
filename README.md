@@ -1,136 +1,139 @@
+# Neural-GPS
 
-# 🧭 Neural GPS
+**Noise-Robust and Coverage-Aware Causal Bayesian Decoding of Hippocampal Place-Cell Ensembles During Spatial Navigation**
 
-### Decoding a rat's position from simulated hippocampal place cells
-
-*A computational neuroscience pipeline that reconstructs an animal's location in space,*
-*using nothing but the firing patterns of its "place cells" — the brain's built-in GPS.*
-
-![Model](https://img.shields.io/badge/Model-Poisson%20GLM-0F766E?style=flat)
-![Field](https://img.shields.io/badge/Field-Computational%20Neuroscience-7C3AED?style=flat)
-![System](https://img.shields.io/badge/System-Hippocampus-A21CAF?style=flat)
+Ali Taghizadeh — Department of Mathematics and Computer Science, Amirkabir University of Technology (Tehran Polytechnic)  
+Contact: `alitaghi8308@gmail.com`
 
 ---
 
-## 🧠 The Big Idea
+## Overview
 
-In 2014, the Nobel Prize in Physiology or Medicine recognized discoveries of the brain's spatial navigation system, including **place cells** in the hippocampus — neurons that fire preferentially when an animal occupies particular locations. Together, they help form an internal representation of space.
+This repository provides the code, experimental outputs, and LaTeX manuscript for a three-stage study of **strictly causal** spatial decoding from hippocampal CA1 place-cell ensembles under two practical constraints of closed-loop neural interfaces:
 
+1. **Unmodeled background spikes:** Exact Poisson Bayesian filters suffer posterior jumps and overconfidence under unexpected spikes. We evaluate an online **Dead-Zone Gated Noise-Robust Likelihood (NR-Bayes)**—in both global and per-unit forms—that stays inactive on clean data and requires **zero retraining**.
+2. **Limited neuron budgets:** Marginal spatial-information ranking (Skaggs) selects redundant cells with overlapping fields. We evaluate **Submodular Fisher-Information (SFI)** coverage-aware neuron selection across aggressive pruning budgets.
 
-Neural GPS asks the reverse question:
+The pipeline spans three stages:
 
-    If we can watch these neurons fire, can we work backwards and figure out where the animal is?
-
-The answer is yes. This project simulates a rat exploring a 1-D track, generates biologically plausible neural activity, and then decodes the rat's position from spikes alone — achieving a reconstruction error of just 5.16 cm.
-
----
-
-## 📖 Comprehensive Technical Reports
-For a deeper mathematical understanding of the encoding models (GLM), information theory, PCA manifold discovery, and Bayesian decoding implemented in this project, please refer to our detailed academic reports available in both English and Persian:
-
-- 📄 **[Technical Report (English Version)](docs/ReportEN.pdf)**
-- 📄 **[Technical Report (Persian Version)](docs/ReportFA.pdf)**
-
+- **Stage I (`src/phase1_simulation.py`):** 10-seed 2D synthetic place-cell benchmark diagnosing drift, pruning, and unmodeled-noise failure modes under known ground truth.
+- **Stage II (`src/phase2_real_ca1.py`):** Causal decoding, SFI pruning, and homogeneous noise benchmarks on real rat CA1 recordings (`DANDI:000044`, 4 rats, 229 pyramidal units) against causal Ridge, MLP, Kalman, GRU, and Naive Bayes baselines.
+- **Stage III (`src/phase3_ablation.py`):** Fixed-floor likelihood ablations, $\kappa$-sensitivity sweeps, 95% HPD uncertainty calibration under noise, and heterogeneous channel contamination (20% and 40% corrupted units).
 
 ---
 
-## 📊 Results at a Glance
+## Key Results (`DANDI:000044`, $n = 4$ Rats)
 
-<div align="center">
-  <img src="neural_gps_results.png" width="850" alt="Neural GPS results: tuning curves, mutual information, PCA manifold, and Bayesian decoding.">
-</div>
+### Clean & Homogeneous Noise Decoding (Zero Retraining)
 
-The pipeline produces four complementary views of the same neural code:
+| Decoder | Clean RMSE (cm) | Clean Median (cm) | Clean 95% HPD | 2 Hz Noise RMSE | 5 Hz Noise RMSE (HPD) | 10 Hz Noise RMSE (HPD) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **NR-Bayes (Dead-Zone, $\kappa=1.5$)** | 51.91 | 17.87 | 91.0% | **59.43** | **64.16** (**93.0%**) | **67.77** (**94.0%**) |
+| **Std-Bayes (Exact Poisson)** | 51.23 | **16.02** | **91.1%** | 67.81 | 75.89 (55.8%) | 79.62 (34.4%) |
+| **Causal MLP** | **50.45** | 25.12 | — | 75.29 | 87.22 | 102.57 |
+| **Causal Ridge** | 55.88 | 38.86 | — | 63.75 | 77.52 | 94.54 |
+| **Causal Kalman** | 57.51 | 35.51 | — | 67.70 | 87.22 | 101.85 |
+| **Causal GRU** | 58.02 | 34.61 | — | 72.53 | 84.44 | 92.79 |
 
+### Heterogeneous Channel Contamination (Localized Noise)
 
-## Panels Overview
+| Corrupted Units | Noise Rate | NR-Bayes (Per-Unit) RMSE / HPD | NR-Bayes (Global) RMSE / HPD | Std-Bayes RMSE / HPD | Causal MLP RMSE |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **20%** | 10 Hz | **55.58 cm** / **93.3%** | 64.90 cm / 85.7% | 73.31 cm / 65.4% | — |
+| **20%** | 20 Hz | **54.31 cm** / **94.2%** | 75.57 cm / 71.7% | 80.49 cm / 39.7% | 103.02 cm |
+| **40%** | 10 Hz | **59.64 cm** / **92.6%** | 70.47 cm / 84.8% | 76.81 cm / 54.4% | — |
+| **40%** | 20 Hz | **58.51 cm** / **94.4%** | 79.12 cm / 76.3% | 86.70 cm / 28.4% | 110.43 cm |
 
-- **1️⃣ Tuning Curves**  
-  Shows the firing rate of each place cell across position.  
-  → Each neuron behaves like a *"spotlight"* for a specific location.
-
-- **2️⃣ Mutual Information**  
-  Quantifies how many bits of positional information each cell carries.  
-  → Cells with sharper tuning are **more informative**.
-
-- **3️⃣ PCA Manifold**  
-  Projects population activity into 2-D space.  
-  → Neural states form a smooth ring, revealing a *low-dimensional representation* of space.
-
-- **4️⃣ Bayesian Decoding**  
-  Compares true position with decoded position.  
-  → The decoder closely follows the real trajectory with **`RMSE ≈ 5.16 cm`**.
-
-> 💡 **The key insight:** high-dimensional spiking activity collapses onto a simple, 
-> continuous manifold that *mirrors the geometry of the physical world* the animal moves through.
+- **Fixed-Floor Ablation:** Static floors perform well only when matched to the true noise rate and degrade severely on mismatched or clean data (e.g., Fixed 5.0 Hz on clean data: `70.60 cm` RMSE, `83.5%` HPD).
+- **SFI Pruning:** Coverage-aware selection improves worst-case spatial Fisher information (6–10× on the 2D arena) and lowers median error under strong pruning (`23.37` vs. `28.77 cm` at 40% units), while trading off slightly higher RMSE (`63.90` vs. `58.89 cm` at 20%).
 
 ---
 
-## ⚙️ How It Works — Four Phases
+## Repository Structure
 
-### Phase 1 — Simulating Place Cells
-Each of the $N$ place cells is modeled with a **Gaussian tuning curve**. A neuron with its 
-place field centered at $\mu_i$ fires with expected rate:
-
-$$
-\lambda_i(x) = r_{\max} \cdot \exp\!\left( -\frac{(x - \mu_i)^2}{2\sigma^2} \right) + r_{\text{base}}
-$$
-
-Spike counts in each time bin are drawn from a **Poisson process**, capturing the 
-trial-to-trial variability seen in real neurons:
-
-$$
-n_i \sim \text{Poisson}\big(\lambda_i(x)\,\Delta t\big)
-$$
-
-### Phase 2 — Quantifying the Code (Mutual Information)
-How much does each cell actually *tell us* about position? We measure this with 
-**mutual information** between stimulus $X$ and neural response $R$:
-
-$$
-I(X; R) = \sum_{x}\sum_{r} p(x, r)\,\log_2 \frac{p(x, r)}{p(x)\,p(r)}
-$$
-
-Cells with narrow, well-placed fields score higher — they resolve the animal's location 
-more precisely.
-
-### Phase 3 — Finding the Neural Manifold (PCA)
-The population response lives in an $N$-dimensional space, but the *behavior* it encodes 
-is only 1-D (position on the track). Applying **Principal Component Analysis** reveals that 
-the neural states lie on a smooth, low-dimensional manifold — a ring — that recovers the 
-underlying structure of the environment without ever being told about position.
-
-### Phase 4 — Reading the Mind (Bayesian Decoding)
-Finally, we invert the encoding model. Given an observed spike vector $\mathbf{n}$, 
-**Bayes' rule** gives the posterior probability over positions:
-
-$$
-P(x \mid \mathbf{n}) \propto P(\mathbf{n} \mid x)\,P(x)
-$$
-
-Assuming conditionally independent Poisson firing, the log-likelihood (computed in 
-**log-space for numerical stability**) is:
-
-$$
-\log P(\mathbf{n} \mid x) = \sum_{i=1}^{N} \Big[ n_i \log\big(\lambda_i(x)\Delta t\big) - \lambda_i(x)\Delta t \Big] + \text{const}
-$$
-
-The decoded position is the maximum of the posterior, $\hat{x} = \arg\max_x P(x \mid \mathbf{n})$, 
-which recovers the true trajectory to within a few centimeters.
-
----
-
-## 🚀 Quick Start
-```bash
-# Clone the repo
-git clone https://github.com/alitkbbl/neural-gps.git
-cd neural-gps
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run the full pipeline
-python neural_gps.py
+```text
+Neural-GPS/
+  README.md
+  requirements.txt
+  src/
+    phase1_simulation.py     # Stage I: 10-seed 2D synthetic benchmark
+    phase2_real_ca1.py       # Stage II: Real CA1 (DANDI:000044) benchmarks
+    phase3_ablation.py       # Stage III: Ablations, HPD coverage & localized noise
+  outputs/
+    phase1_sim/              # Stage I figures and metrics
+    phase2_real/             # Stage II figures and logs
+    phase3/                  # Stage III figures and audit reports
+  paper/
+    neural_gps.tex
+    references.bib
+    journal/
+      Manuscript.tex         # Final manuscript source
+      references.bib         # Verified BibTeX bibliography
+      fig*.pdf               # Vector publication figures
 ```
-The script runs end-to-end and saves the results figure as `neural_gps_results.png`.
 
+---
+
+## Dataset
+
+Real electrophysiology experiments use the public **Grosmark & Buzsáki** rat CA1 dataset ([DANDI:000044](https://www.google.com/search?q=https%3A%2F%2Fdandiarchive.org%2Fdandiset%2F000044), version `0.210812.1516`), evaluating four independent sessions (229 pyramidal units total) under a strict 70/30 chronological split (`0.05 s` bins):
+
+- **1D linear track:** `Buddy-06272013` (45 units), `Cicero-09012014` (45 units), `Gatsby-08022013` (51 units)
+- **2D circular arena:** `Achilles-11012013` (88 units)
+
+Download via the DANDI CLI:
+
+```bash
+pip install dandi
+dandi download https://dandiarchive.org/dandiset/000044/0.210812.1516
+```
+
+---
+
+## Usage
+
+### Setup
+
+```bash
+git clone https://github.com/alitkbbl/Neural-GPS.git
+cd Neural-GPS
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### Run Experiments
+
+```bash
+python3 src/phase1_simulation.py
+python3 src/phase2_real_ca1.py
+python3 src/phase3_ablation.py
+```
+
+### Compile Manuscript
+
+```bash
+cd paper/journal
+pdflatex Manuscript.tex && bibtex Manuscript && pdflatex Manuscript.tex && pdflatex Manuscript.tex
+```
+
+---
+
+## Citation
+
+```bibtex
+@misc{taghizadeh2026neuralgps,
+  title  = {Noise-Robust and Coverage-Aware Causal Bayesian Decoding of Hippocampal Place-Cell Ensembles During Spatial Navigation},
+  author = {Taghizadeh, Ali},
+  year   = {2026},
+  url    = {https://github.com/alitkbbl/Neural-GPS}
+}
+```
+
+When using the real hippocampal recordings, please also cite Grosmark & Buzsáki (2016, *Science*, 351:1440–1443) and `DANDI:000044` (v0.210812.1516).
+
+---
+
+## Contact
+
+Ali Taghizadeh — `alitaghi8308@gmail.com`

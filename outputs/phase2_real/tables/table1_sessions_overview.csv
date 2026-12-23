@@ -1,0 +1,5 @@
+Session_ID,Rat_ID,Track_Type,Dim,Units_Retained,Active_Dur_s,Active_States,Mean_Speed_cm_s,Mean_Rate_Hz,Occ_Train_Pct,Occ_Test_Pct
+sub-Buddy_ses-Buddy-06272013,Buddy,1D_linear_track,1D,45,939.0,100,20.8,1.8,100.0,100.0
+sub-Cicero_ses-Cicero-09012014,Cicero,1D_linear_track,1D,45,1716.4,100,16.5,2.38,100.0,100.0
+sub-Gatsby_ses-Gatsby-08022013,Gatsby,1D_linear_track,1D,51,686.3,100,25.1,2.12,100.0,100.0
+sub-Achilles_ses-Achilles-11012013,Achilles,2D_track_or_arena,2D,88,1587.6,456,28.0,1.46,73.0,65.0

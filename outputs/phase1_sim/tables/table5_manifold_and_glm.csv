@@ -1,0 +1,22 @@
+Section,Metric,Value
+GLM (10 seeds),Spatial-only Test LL (bits/spike),0.8304 ± 0.0465
+GLM (10 seeds),Spatial+History Test LL (bits/spike),1.0136 ± 0.0486
+GLM (10 seeds),History LL Gain (bits/spike),0.1832 ± 0.0086 (Wilcoxon p=1.953e-03)
+GLM (10 seeds),Spatial-only 15x15 Rate-Map Pearson r,0.670 ± 0.027
+GLM (10 seeds),Spatial+History 15x15 Rate-Map Pearson r,0.599 ± 0.030
+GLM (10 seeds),Unstandardized History Coef (true h=-2.5),-2.289 ± 0.043
+Spatial Info (10 seeds),Skaggs Info (bits/spike),1.124 ± 0.025
+Spatial Info (10 seeds),Discrete MI (bits/bin),0.0930 ± 0.0025
+Spatial Info (10 seeds),"Spearman r(sigma_i, Skaggs bits/spike)",-0.181 ± 0.131
+Spatial Info (10 seeds),"Spearman r(sigma_i, Discrete MI bits/bin)",0.614 ± 0.117
+Bayesian Tuning (10 seeds),Fitted BF Val-Tuned sigma_trans (cm),4.00 ± 0.00
+Bayesian Tuning (10 seeds),Fitted BF Val-Calibrated Temperature,1.05 ± 0.11
+Bayesian Tuning (10 seeds),Oracle BF Val-Tuned sigma_trans (cm),4.00 ± 0.00
+Bayesian Tuning (10 seeds),Oracle BF Val-Calibrated Temperature,1.00 ± 0.00
+"Manifold (Seed 0, PCA)",Trustworthiness,0.9264
+"Manifold (Seed 0, PCA)",Distance Spearman r,0.7106
+"Manifold (Seed 0, PCA)",Procrustes Disparity,0.2036
+"Manifold (Seed 0, PCA)",Variance Explained (2 PCs),34.06%
+"Manifold (Seed 0, Isomap)",Trustworthiness,0.9827
+"Manifold (Seed 0, Isomap)",Distance Spearman r,0.9359
+"Manifold (Seed 0, Isomap)",Procrustes Disparity,0.0445

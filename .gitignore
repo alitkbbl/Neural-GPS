@@ -1,0 +1,53 @@
+# --- Large data & archives ---
+*.npz
+*.nwb
+*.h5
+*.hdf5
+*.pkl
+*.pickle
+*.zip
+*.tar.gz
+
+# --- Python & Jupyter ---
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# --- LaTeX build artifacts (keeps .tex, .bib, and .pdf) ---
+*.aux
+*.bbl
+*.blg
+*.bcf
+*.brf
+*.dvi
+*.fdb_latexmk
+*.fls
+*.idx
+*.ilg
+*.ind
+*.lof
+*.log
+*.lot
+*.nav
+*.out
+*.ps
+*.run.xml
+*.snm
+*.synctex.gz
+*.toc
+*.vrb
+*.xdv
+*-blx.bib
+
+# --- macOS & Editors ---
+.DS_Store
+._*
+.vscode/
+.idea/
+*.swp
+*~

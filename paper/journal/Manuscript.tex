@@ -1,0 +1,551 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{lineno}
+\usepackage{setspace}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=black]{hyperref}
+
+\setlength{\parskip}{4pt plus 1pt minus 1pt}
+\setlength{\parindent}{0pt}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\linenumbers
+\onehalfspacing
+
+
+\begin{document}
+
+% ============================================================================
+% TITLE PAGE
+% ============================================================================
+\begin{center}
+  {\Large\bfseries Noise-Robust and Coverage-Aware Causal Bayesian Decoding of Hippocampal Place-Cell Ensembles During Spatial Navigation\par}
+  \vspace{12pt}
+  {\large Ali Taghizadeh\par}
+  \vspace{4pt}
+  {\small Department of Mathematics and Computer Science, Amirkabir University of Technology (Tehran Polytechnic), Tehran, Iran\par}
+  {\small Corresponding author: \texttt{ali.taghizade@aut.ac.ir}\par}
+\end{center}
+
+\vspace{6pt}
+
+\begin{abstract}
+\noindent Decoding an animal's position from hippocampal place-cell ensembles using only past and present spikes is a canonical test of whether neural population codes can drive closed-loop brain--computer interfaces. Bayesian filters suit this task because they return calibrated uncertainty, but two practical problems limit them: recording budgets force the selection of a few informative neurons, and unmodeled background spikes corrupt exact Poisson likelihoods. We examined these problems in synthetic data (ten seeds) and in recordings from hippocampal area CA1 of four rats (229 pyramidal units). We combine a direction-aware Poisson encoding model, a causal Bayesian filter, neuron selection by submodular Fisher-information coverage, and a likelihood that estimates excess population firing online and stays inactive on clean data, without retraining. On real recordings the Bayesian filter matched the best neural-network decoder in root-mean-square error (51.2 versus 50.5~cm), with a median error more than one third lower (16.0 versus 25.1~cm). With unmodeled noise of 5 and 10~Hz per unit, the noise-robust filter reduced error by about 12~cm relative to the standard filter and was most accurate at every elevated noise level, at a small cost on clean data (51.9 versus 51.2~cm). It also kept 95\% credible regions near nominal coverage (93--94\%) where the standard filter fell to 56\% and 34\%. A fixed floor matched to the true noise level performed comparably but requires knowing it; a per-unit gate handled noise confined to some units. Coverage-aware selection improved median, not root-mean-square, error under strong pruning. With four animals, comparisons are descriptive.
+\end{abstract}
+
+\medskip
+\noindent\textbf{Keywords:} Hippocampal place cells $\cdot$ Causal Bayesian decoding $\cdot$ Robust point-process filtering $\cdot$ Neuron selection $\cdot$ Brain--computer interfaces
+
+\clearpage
+
+% ============================================================================
+% 1. INTRODUCTION
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Place cells in hippocampal area CA1 fire when an animal occupies particular locations, and together they form a population code for position that is widely regarded as the substrate of a cognitive map \citep{okeefe1971hippocampus}. Reading this code out, that is, reconstructing the animal's trajectory from ensemble spiking, is both a quantitative assay of what the hippocampus represents \citep{zhang1998interpreting,brown1998statistical,denovellis2021hippocampal} and a well-controlled testbed for closed-loop brain--computer interfaces (BCIs) \citep{glaser2020machine}. In this role the decoder acts as a ``neural GPS'': it turns spikes into a position estimate that a downstream controller can use.
+
+Closed-loop use adds a requirement that offline analysis can ignore. Offline, a decoder may smooth over the whole recording and borrow evidence from future spikes. Online, it must be \textit{strictly causal}: at time $t$ it sees only spikes up to $t$, and it should report not only a position but also how much to trust it, so that a controller can hold back when the neural evidence is ambiguous. Recursive Bayesian point-process filters meet both requirements by combining a generative Poisson encoding model with a Markov prior over movement \citep{brown1998statistical,denovellis2021hippocampal}.
+
+Two difficulties, however, tend to appear when such a filter leaves the idealized setting in which it was fitted.
+
+\textit{Unmodeled background spikes.} Chronic recordings are rarely clean. Electrode micromotion, spike-sorting spillover from neighboring units, and non-local bursts all add spikes that the encoding model cannot explain. An exact Poisson likelihood is unforgiving in this situation: a spike from a unit that is expected to be silent at the true location receives a vanishing probability there, and the posterior can jump away from the animal. Discriminative decoders are not penalized multiplicatively, so under moderate noise a simple linear decoder can overtake the exact Bayesian filter, as we show below.
+
+\textit{Limited neuron budgets.} Wireless and implantable interfaces operate under telemetry, power, and channel limits, so only a subset of neurons can be monitored. The usual practice is to rank units by marginal spatial information \citep{skaggs1992information} and keep the top few. Marginal ranking ignores redundancy: units with overlapping fields are chosen together, and parts of the environment may end up without any informative unit, so that the posterior there is broad and the decoder is least reliable.
+
+Both problems are practically important, yet they are rarely examined together in a strictly causal, zero-retraining setting on real hippocampal data. We do not claim to invent the tools used here. Monotone submodular maximization \citep{nemhauser1978analysis,krause2008near} and contaminated-likelihood robust estimation \citep{huber1964robust} are classical. Our contribution is to adapt them to causal place-cell decoding, to diagnose the two failure modes under controlled conditions, and to test how far the remedies carry over to real recordings.
+
+We therefore follow a staged design and ask four questions, with a third stage devoted to ablations and robustness checks on the real recordings:
+\begin{enumerate}
+  \item[\textbf{Q1.}] Can both failure modes be reproduced and explained when ground truth is known (Stage I, a synthetic two-dimensional benchmark)?
+  \item[\textbf{Q2.}] How accurate and how well calibrated is a strictly causal Bayesian filter on real CA1 recordings, relative to strong causal baselines (Stage II, four rats from the public DANDI:000044 archive)?
+  \item[\textbf{Q3.}] Can a lightweight, retraining-free correction of the likelihood restore accuracy and calibrated uncertainty under unmodeled noise, without harming clean performance, and is its adaptivity necessary (Stage III)?
+  \item[\textbf{Q4.}] Does coverage-aware neuron selection reduce the penalty of aggressive pruning compared with greedy information ranking?
+\end{enumerate}
+
+In brief, the answers are mixed in an informative way. The noise correction gives the clearest benefit: it recovers a large share of the error that unmodeled spikes inflict on the standard filter, outperforms all baselines in RMSE at every elevated noise level, and preserves credible-region coverage that the standard filter loses. A fixed likelihood floor that happens to match the noise level does about as well, but no single floor is good across conditions. Coverage-aware selection does what it is designed to do, namely it improves worst-case coverage and median error, but it does not improve average squared error, revealing a trade-off rather than a uniform gain. Because the real-data cohort comprises four animals, we treat the comparisons as descriptive and report effect sizes with per-animal detail instead of leaning on significance tests.
+
+% ============================================================================
+% 2. BACKGROUND
+% ============================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Causal state-space decoding of place cells.}
+Early population decoders applied memoryless Bayesian inversion to firing-rate maps \citep{zhang1998interpreting}. \citet{brown1998statistical} introduced recursive point-process filtering and showed that a continuity prior substantially reduces error relative to memoryless decoding. Point-process generalized linear models (GLMs) that couple spatial covariates with post-spike history improve spike-train prediction \citep{truccolo2005point,pillow2008spatio}, and \citet{denovellis2021hippocampal} extended state-space decoders to hybrid continuous and discrete movement dynamics that capture both locomotion and replay. On linear tracks, CA1 place fields are strongly direction dependent \citep{grosmark2016diversity}, so a state that omits running direction blurs bidirectional tuning. Hippocampal dynamics during free behavior continue to be characterized through oscillatory activity and the structure of theta sequences \citep{zhu2023hippocampal,wang2025dynamic}.
+
+\paragraph{Discriminative and neural-network decoders.}
+Kalman filters \citep{wu2006bayesian} and machine-learning decoders \citep{glaser2020machine} avoid explicit likelihood assumptions. Recurrent networks decode rat position from CA1 spike counts competitively with Bayesian methods \citep{tampuu2019efficient}, and convolutional architectures extend this to wide-band signals \citep{frey2021interpreting}. Contrastive latent-embedding methods such as CEBRA likewise recover low-dimensional hippocampal embeddings from which position can be read out \citep{schneider2023learnable}. These decoders usually return point estimates without calibrated uncertainty, and they can degrade when input statistics shift.
+
+\paragraph{Instability, robustness, and neuron selection.}
+Place codes turn over gradually across days \citep{ziv2013long,rule2019causes,khatib2023active,geva2023time}, and in motor BCIs manifold alignment is used to stabilize decoders across recording instabilities \citep{degenhart2020stabilization}. Robust statistics \citep{huber1964robust} suggests bounding the influence of outlying observations through contaminated likelihoods. Separately, selecting a compact subset of sensors under a diminishing-returns coverage objective is a classical submodular problem: greedy maximization of a monotone submodular function achieves a $(1-1/e)$ approximation \citep{nemhauser1978analysis}, a principle widely used for sensor placement \citep{krause2008near}. To our knowledge, Fisher-information coverage and a gated contaminated-Poisson likelihood have not been evaluated together under strictly causal, zero-retraining conditions on real CA1 recordings.
+
+% ============================================================================
+% 3. METHODS
+% ============================================================================
+\section{Methods}
+\label{sec:methods}
+
+\subsection{Design principles}
+Every experiment uses a chronological 70\%/30\% train/test split, and all decoders are trained on the same training prefix. At bin $t$ ($\Delta t = 50$~ms) a decoder observes only spikes $\mathbf{y}_{1:t}$. Stress tests (noise, pruning) are applied to the test period only, and no decoder is retrained or re-tuned afterwards. In all four real sessions we verified that the last training bin precedes the first test bin (gap of 0.05~s).
+
+\subsection{Stage I: controlled synthetic benchmark}
+We simulated ten independent seeds. In each, an animal followed a smooth, bounded random walk in a $100\times100$~cm arena for $T=8{,}000$ bins (400~s; mean speed 25.2~cm/s; occupancy 99.8\% in training and 93.4\% in test). A population of $N=50$ place cells with Gaussian fields of heterogeneous width fired as inhomogeneous Poisson processes with an absolute and relative refractory history weight $h=-2.5$. Mean firing rate was 1.99~Hz (range 0.62--4.63~Hz; 0.099 spikes per bin). Representational drift was imposed as controlled place-field center displacements of magnitude $d=0$ to 20~cm, applied during the test epoch without retraining.
+
+\subsection{Stage II: real CA1 recordings}
+We streamed recordings from the public DANDI:000044 archive (version 0.210812.1516; \citealp{grosmark2016diversity,grosmark2021dandi}). In these sessions, rats ran for water reward on a novel maze (a 1.6~m linear track or a 1~m diameter circular track) while CA1 units were recorded with silicon probes. Preprocessing corrected the archived \texttt{SpatialSeries.rate} metadata (period inversion, $0.0256~\text{s}\rightarrow 39.0625$~Hz), removed tracking dropouts coded as $-1$, kept only active locomotion (speed $>5$~cm/s), and binned spikes at $\Delta t=50$~ms. Recursive priors were reset across behavioral pauses longer than 0.5~s.
+
+To avoid pseudo-replication across sessions of the same animal, we retained at most one session per rat, and only sessions in which test occupancy was at least 50\% of training occupancy. This left four independent rats and 229 pyramidal units (Table~\ref{tab:sessions}): three linear-track sessions (Buddy, Cicero, Gatsby) and one circular-track session (Achilles). A second Achilles session (\texttt{sub-Achilles\_ses-Achilles-10252013}, train/test occupancy 36\%/20\%) failed the occupancy criterion.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Real CA1 cohort from DANDI:000044 (four independent rats, 229 pooled pyramidal units) after the occupancy-balance and one-session-per-rat filters. ``Occ.'' is the fraction of states visited in training and test.}
+  \label{tab:sessions}
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lccccccc}
+    \toprule
+    \textbf{Session} & \textbf{Rat} & \textbf{Track} & \textbf{Units} & \textbf{Active (s)} & \textbf{States} & \textbf{Speed (cm/s)} & \textbf{Rate (Hz) / Occ.\ train--test} \\
+    \midrule
+    \texttt{Buddy-06272013}   & Buddy    & linear   & 45 & 939.0  & 100 & 20.8 & 1.80 / 100\%--100\% \\
+    \texttt{Cicero-09012014}  & Cicero   & linear   & 45 & 1716.4 & 100 & 16.5 & 2.38 / 100\%--100\% \\
+    \texttt{Gatsby-08022013}  & Gatsby   & linear   & 51 & 686.3  & 100 & 25.1 & 2.12 / 100\%--100\% \\
+    \texttt{Achilles-11012013}& Achilles & circular & 88 & 1587.6 & 456 & 28.0 & 1.46 / 73\%--65\% \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\subsection{Direction-aware regularized encoding model}
+Because CA1 fields on linear tracks are direction selective, the discrete latent state is a position--direction pair $s_t=(x_t,d_t)$ with $d_t\in\{-1,+1\}$ (50 positions $\times$ 2 directions $=100$ states). On the circular track, the state is one of the 456 visited bins of a two-dimensional grid, which excludes unvisited interior bins. For neuron $i$, the conditional intensity is an $L_2$-regularized Poisson GLM ($\alpha=0.02$) over spatial radial basis functions $\boldsymbol{\phi}(s_t)$ and short-latency spike-history features $\mathbf{h}_i(t)$:
+\begin{equation}
+  \log \lambda_i(t) = \beta_{i,0} + \mathbf{w}_i^\top \boldsymbol{\phi}(s_t) + \boldsymbol{\gamma}_i^\top \mathbf{h}_i(t).
+  \label{eq:glm}
+\end{equation}
+Features were standardized and the GLM was fitted with an $L_2$ penalty ($\alpha=0.02$, at most 1000 iterations). The spatial basis was a directional cubic B-spline basis (10 knots, degree 3) on linear tracks and a $6\times6$ Gaussian radial-basis grid on the circular track, and fitted rates were capped at $\min(2.5\,r_i^{\max},\,60)$~Hz, where $r_i^{\max}$ is the maximal training rate of neuron $i$. We compare four encoding models of increasing complexity, namely a quadratic spatial model, an undirected basis model, a directional basis model, and a directional basis model with history, by held-out log-likelihood gain (bits per spike) over a homogeneous Poisson baseline.
+
+\subsection{Causal Bayesian filter with visited-state masking}
+Let $\mathbf{y}_t=(y_{1,t},\dots,y_{N,t})^\top$ be the spike counts in bin $t$ and $P(s\mid s')$ the transition kernel over visited states $\mathcal{S}$, estimated on the training set with a smoothing width $\sigma_{\mathrm{trans}}$ selected on a validation split. The filter alternates a prediction and an update step:
+\begin{align}
+  \tilde{p}_t(s) &= \sum_{s'\in\mathcal{S}} P(s\mid s')\,p_{t-1}(s'), \label{eq:predict}\\
+  p_t(s) &\propto \tilde{p}_t(s)\prod_{i=1}^{N}\mathrm{Poisson}\!\left(y_{i,t}\,\middle|\,\hat\lambda_i(s)\Delta t\right)^{1/\tau}, \label{eq:update}
+\end{align}
+where $\hat\lambda_i(s)$ is the fitted state-dependent (direction-aware spatial) intensity of neuron $i$ and $\tau$ is a temperature calibrated on a validation split of the training data so that empirical 95\% highest-posterior-density (HPD) regions track nominal coverage. The spike-history term of Eq.~\eqref{eq:glm} is used only in the encoding analysis, where it quantifies the effect of refractoriness on spike predictability. The decoder is not conditioned on spike history: $\hat\lambda_i(s)$ is taken from the directional basis model fitted without any history term, so no fitted coefficient is set to zero at decoding time. This keeps the filter simple and fast enough for real-time use at 50~ms resolution. We report the minimum mean-squared-error (MMSE) estimate $\hat{\mathbf{x}}_t=\sum_{s}p_t(s)\mathbf{x}(s)$ and the maximum a posteriori (MAP) estimate $\mathbf{x}(\arg\max_s p_t(s))$.
+
+\subsection{Noise-robust likelihood with a dead-zone gate (NR-Bayes)}
+\label{sec:nrbayes}
+Suppose unmodeled background spikes arrive at an unknown excess rate $\varepsilon_t\ge0$ (Hz per unit), so that the effective intensity is $\hat\lambda_i(s)+\varepsilon_t$. Estimating $\varepsilon_t$ from every upward fluctuation of the population rate would slightly over-smooth clean data. We therefore estimate it with a one-sided gate inspired by robust M-estimation \citep{huber1964robust}. Let $\bar r_t$ be the causal, exponentially weighted population firing rate (Hz per unit), and let $\mu_{\mathrm{tr}}$ and $\sigma_{\mathrm{tr}}$ be the mean and standard deviation of the population rate in the training set. Then
+\begin{equation}
+  \hat\varepsilon_t=\max\!\bigl(0,\;\bar r_t-(\mu_{\mathrm{tr}}+\kappa\,\sigma_{\mathrm{tr}})\bigr),\qquad \kappa=1.5,
+  \label{eq:deadzone}
+\end{equation}
+and the update in Eq.~\eqref{eq:update} uses $\tilde\lambda_i(s,t)=\hat\lambda_i(s)+\hat\varepsilon_t$. When the population rate stays within the training range, $\hat\varepsilon_t=0$ and NR-Bayes coincides with the standard filter. When background spikes raise the population rate beyond the gate, $\hat\varepsilon_t$ grows with the excess and flattens the log-likelihood penalty that stray spikes would otherwise impose in silent bins. No parameter is retrained. The population rate $\bar r_t$ is an exponential moving average with a time constant of 2.0~s, updated causally in blocks of 20 bins (1.0~s). The update also applies a Huber-type cap of 3.0 on per-bin spike counts and clips single-neuron log-likelihood terms at $\pm6.0$. In what follows we call this the \textit{dead-zone gate}, to distinguish it from the spatial \textit{coverage gaps} discussed next.
+
+\subsection{Submodular Fisher-information pruning (SFI-Pruning)}
+To choose $k$ of the $N$ neurons so that the whole visited environment is covered, we compute the local Poisson Fisher information contributed by neuron $i$ at state $s$:
+\begin{equation}
+  I_i(s)=\frac{\lVert\nabla_x\hat\lambda_i(s)\rVert^2}{\hat\lambda_i(s)+\delta},
+  \label{eq:fisher}
+\end{equation}
+with $\delta=0.25$~Hz for numerical stability (saturation constant $\eta=3.0$ below). Under conditional independence, information adds across a subset $A$: $I_A(s)=\sum_{i\in A}I_i(s)$. We maximize the coverage objective
+\begin{equation}
+  F(A)=\sum_{s\in\mathcal{S}}w(s)\,\log\!\Bigl(1+\frac{I_A(s)}{\eta}\Bigr),
+  \label{eq:submod}
+\end{equation}
+where $w(s)$ is the training occupancy weight and $\eta>0$ sets the saturation level. Because $\log(1+u)$ is concave and non-decreasing and $I_A(s)$ is additive in $A$, $F$ is monotone submodular, so greedy selection of $\arg\max_{i\notin A}[F(A\cup\{i\})-F(A)]$ attains a $(1-1/e)$ approximation to the optimum of $F$ \citep{nemhauser1978analysis,krause2008near}. This guarantee concerns the surrogate objective $F$, not decoding error itself. The diminishing returns built into $F$ are what steer later selections toward regions that earlier choices left weakly covered.
+
+\subsection{Baselines, metrics, and statistics}
+We compared NR-Bayes with the standard Bayesian filter (MMSE and MAP), a memoryless Naive Bayes decoder, and four causal discriminative decoders: a Kalman filter \citep{wu2006bayesian}, ridge regression on exponentially filtered spike features, a feedforward network (MLP) on causal spike-history windows, and a gated recurrent network (GRU; \citealp{tampuu2019efficient}). All were trained on the same 70\% training prefix.
+
+Performance is measured by root-mean-square error (RMSE), median Euclidean error, $R^2$, empirical coverage of the 95\% HPD region, and the Spearman correlation $\rho$ between posterior spread and realized error. Stress tests are: (i) neuron pruning from 100\% to 20\% retained; (ii) unmodeled background spikes, injected as $y^{\mathrm{noisy}}_{i,t}=y_{i,t}+\xi_{i,t}$ with $\xi_{i,t}\sim\mathrm{Poisson}(\varepsilon\,\Delta t)$, independently for every unit and bin of the test period only, at $\varepsilon\in\{0,2,5,10\}$~Hz per unit; and (iii) drift, imposed as controlled field shifts in Stage I and observed as natural change across chronological test quartiles $Q_1\!\to\!Q_4$ in Stage II.
+
+The unit of analysis for decoding on real data is the animal ($n=4$). We use exact paired Wilcoxon signed-rank tests, for which the smallest attainable two-sided $p$ with $n=4$ is $0.125$. Real-data decoder comparisons therefore cannot reach conventional significance by construction, and we report effect sizes and per-animal results instead. In Stage I ($n=10$ seeds) the smallest attainable $p$ is $1.953\times10^{-3}$. Encoding $p$-values on real data are computed over units and do not account for clustering within animals; we state this wherever they appear and also give per-animal results.
+
+\subsection{Stage III: ablations and robustness checks on the real recordings}
+Stage III reuses the four real sessions to test claims made in Stage II.
+
+\textit{Fixed-floor ablation.} We replaced the gated estimate $\hat\varepsilon_t$ by a constant floor $\varepsilon_{\mathrm{fixed}}\in\{0.5,2.0,5.0\}$~Hz applied at all times. This tests whether the adaptivity of the gate matters, or whether a well-chosen constant would do.
+
+\textit{Calibration under noise and sensitivity to $\kappa$.} We report 95\% HPD coverage and the error--spread correlation $\rho$ at each noise level, and we vary the gate threshold $\kappa\in\{0,1,1.5,2\}$.
+
+\textit{Heterogeneous contamination.} A random subset of 20\% or 40\% of the units in each session received additive Poisson noise at 5, 10, or 20~Hz (same injection as above; remaining units clean). Results are averaged over five random subsets per session. In addition to the global gate of Eq.~\eqref{eq:deadzone}, we evaluated a \textit{per-unit gate}: each neuron $i$ compares its own causal rate $\bar r_{i,t}$ with $\mu_{i,\mathrm{tr}}+\kappa\sigma_{i,\mathrm{tr}}$ (computed on its own training rates) and receives its own excess rate $\hat\varepsilon_{i,t}=\max(0,\bar r_{i,t}-(\mu_{i,\mathrm{tr}}+\kappa\sigma_{i,\mathrm{tr}}))$, so that $\tilde\lambda_i(s,t)=\hat\lambda_i(s)+\hat\varepsilon_{i,t}$. The global fixed floor of 2~Hz and the standard filter serve as comparison.
+
+\subsection{Implementation details}
+\textit{Bayesian filter.} The temperature $\tau$ was selected on a validation split from the grid $\{1,1.25,1.5,2,2.5,3,4,5\}$ and averaged $3.12\pm1.31$ (Buddy 2.00, Cicero 3.00, Gatsby 2.50, Achilles 5.00). The transition width $\sigma_{\mathrm{trans}}$ averaged $7.54\pm2.61$~cm (Buddy 10.26, Cicero 8.51, Gatsby 4.05, Achilles 7.35).
+
+\textit{Baselines.} All causal baselines use features from the training prefix only. \textbf{Ridge:} causal exponential filtering of spikes ($0.25$~s time constant), standardization, and ridge regression with the penalty chosen by cross-validation over $10^{-2}$--$10^{5}$ (15 values; 100 was selected in every session). \textbf{MLP:} the same causal features, followed by a network with hidden layers (64, 32), ReLU units, Adam ($\text{lr}=10^{-3}$, weight decay $10^{-4}$), at most 300 iterations, and early stopping on 10\% of the training data (patience 10). \textbf{Kalman:} causal exponential filtering ($0.15$~s) and a linear-Gaussian state-space model with state (position, velocity), fitted by ridge-regularized least squares ($10^{-4}$) with $Q=10^{-4}$, $R=10^{-2}$, $P_0=10^{-3}$. \textbf{GRU:} raw standardized spike counts, one unidirectional GRU layer with 48 hidden units and a linear readout, a causal sliding window of 64 bins (3.2~s) with stride 16, batch size 32, Adam ($\text{lr}=3\times10^{-3}$, weight decay $10^{-4}$), gradient clipping at 2.0, mean-squared-error loss, and at most 60 epochs with early stopping (patience 8) on the last 20\% of the training data.
+
+\subsection{Use of AI tools}
+Large language models (Claude, Anthropic; Gemini, Google) were used to assist with drafting and editing the text and with writing analysis scripts. The author reviewed and verified all content and code, audited the code (including the train/test separation), and takes full responsibility for the manuscript.
+
+% ============================================================================
+% 4. RESULTS
+% ============================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Stage I: both failure modes appear when ground truth is known}
+Before using real data, we checked whether the two failure modes can be produced and explained in a setting where the generating process is known. Across ten seeds, adding refractory history to the spatial GLM raised held-out log-likelihood from $0.8304\pm0.0465$ to $1.0136\pm0.0486$~bits/spike ($\Delta=+0.1832\pm0.0086$; Wilcoxon $p=1.953\times10^{-3}$) and recovered the refractory weight ($\hat h=-2.289\pm0.043$; true $h=-2.5$). In clean causal decoding (Table~\ref{tab:stage1}), the fitted Bayesian MMSE filter reached $8.45\pm0.50$~cm RMSE ($R^2=0.951\pm0.006$; 95\% HPD coverage $95.2\%\pm1.4\%$), better than the causal MLP ($9.50\pm0.36$~cm), ridge ($12.54\pm0.74$~cm), and Naive Bayes ($22.63\pm1.08$~cm; all $p=1.953\times10^{-3}$).
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Stage I synthetic benchmark (10 seeds, $N=50$ cells; mean $\pm$ SD). Clean accuracy and diagnostic stress tests.}
+  \label{tab:stage1}
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{Decoder} & \textbf{RMSE (cm)} & \textbf{Median (cm)} & \textbf{$R^2$} & \textbf{Drift $d=20$~cm} & \textbf{Noise 2 / 5 / 10 Hz (cm)} \\
+    \midrule
+    Bayesian filter (oracle, MMSE) & $6.34\pm0.16$ & $5.09\pm0.09$ & $0.972\pm0.004$ & --- & --- \\
+    Bayesian filter (fitted, MMSE) & $\mathbf{8.45\pm0.50}$ & $\mathbf{6.91\pm0.42}$ & $\mathbf{0.951\pm0.006}$ & $\mathbf{12.38\pm0.46}$ & $19.11$ / $30.56$ / $35.59\pm2.09$ \\
+    Bayesian filter (fitted, MAP) & $8.83\pm0.49$ & $7.25\pm0.43$ & $0.946\pm0.007$ & --- & --- \\
+    Causal MLP & $9.50\pm0.36$ & $7.65\pm0.31$ & $0.937\pm0.009$ & $15.08\pm1.04$ & $23.31$ / $33.54$ / $48.07\pm5.52$ \\
+    Causal ridge & $12.54\pm0.74$ & $9.69\pm0.45$ & $0.892\pm0.013$ & $17.49\pm1.44$ & $\mathbf{18.05}$ / $\mathbf{25.19}$ / $\mathbf{35.33\pm6.29}$ \\
+    Naive Bayes (fitted) & $22.63\pm1.08$ & $13.59\pm0.54$ & $0.647\pm0.045$ & $26.95\pm0.89$ & --- \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+Two stress tests then exposed the failure modes (Fig.~\ref{fig:stage1_stress}).
+
+\textit{Coverage gaps.} Keeping 20\% of the cells (10 of 50) by greedy marginal mutual information (MI) gave \textit{worse} RMSE ($18.13\pm2.85$~cm) than random selection ($15.55\pm1.85$~cm) and even than reverse-MI selection ($16.92\pm2.67$~cm). A likely reason is that discrete MI correlates positively with field width ($\rho=+0.614\pm0.117$), whereas Skaggs information correlates negatively ($\rho=-0.181\pm0.131$), so greedy ranking by either quantity favors a particular kind of cell instead of tiling the arena.
+
+\textit{Generative mismatch.} The Bayesian filter was the most resilient decoder to representational drift ($d=20$~cm: $12.38\pm0.46$~cm versus $15.08$~cm for the MLP and $17.49$~cm for ridge). It was, however, fragile to unmodeled spikes: with 2 and 5~Hz of added noise its RMSE rose from 8.45~cm to 19.11 and 30.56~cm, falling behind the much simpler causal ridge decoder (18.05 and 25.19~cm).
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\textwidth]{fig4_stress_tests}
+  \caption{\textbf{Stage I stress tests (10 seeds).} Greedy MI-based pruning to 20\% retention underperforms random selection because of coverage gaps, and unmodeled background spikes (2--5~Hz) make the exact Poisson Bayesian filter worse than causal ridge, even though the filter is the most resilient decoder to representational drift.}
+  \label{fig:stage1_stress}
+\end{figure}
+
+\subsection{Stage II: direction and spike history improve encoding on real CA1 data}
+On real recordings, the encoding comparison (Table~\ref{tab:encoding}, Fig.~\ref{fig:real_encoding}) shows that directionality and refractoriness both matter. On the linear tracks, the directional basis model improved held-out log-likelihood over the undirected basis model in all three animals (pooled over all 229 units, including the circular-track session where the two models are identical by construction, $+0.1627$~bits/spike; unit-level Wilcoxon $p=4.795\times10^{-10}$). Adding spike history to the directional model gave a pooled gain of $+1.7869$~bits/spike over the quadratic spatial model (unit-level $p=4.343\times10^{-39}$), and the gain was positive in every animal. Two caveats apply. First, the pooled history gain is dominated by one animal: Buddy contributes $+6.16$~bits/spike, and the pooled gain over the remaining three animals is about $+0.72$~bits/spike (computed from Table~\ref{tab:encoding}). Part of this gain probably reflects burst structure rather than place coding. Second, the unit-level $p$-values treat units as independent and so overstate the evidence; the per-animal consistency is the more cautious summary. Rate-map reconstruction correlations were $r=0.614$--$0.633$ on linear tracks and $r=0.368$ on the circular track. Skaggs information and discrete MI agreed only weakly across units in the circular-track session (Spearman $\rho=0.224$, $p=0.0361$), echoing Stage I.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Stage II encoding comparison on real CA1 data. Held-out log-likelihood gain in bits/spike over a homogeneous-rate baseline ($\alpha=0.02$). On the circular track direction is not modeled, so Dir.\ and Undir.\ basis models coincide.}
+  \label{tab:encoding}
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lccccccc}
+    \toprule
+    \textbf{Session} & \textbf{Quadratic} & \textbf{Undir.\ basis} & \textbf{Dir.\ basis} & \textbf{Dir.\ basis + hist.} & \textbf{$\Delta$ (Dir$-$Undir)} & \textbf{$\Delta$ (Full$-$Quad)} & \textbf{Rate-map $r$} \\
+    \midrule
+    Buddy (45 units, linear)    & $-0.3237$ & $-1.0049$ & $-0.4394$ & $\mathbf{5.8349}$ & $+0.5655$ & $+6.1586$ & $0.614$ \\
+    Cicero (45 units, linear)   & $0.0968$  & $0.1959$  & $0.2401$  & $\mathbf{0.4858}$ & $+0.0442$ & $+0.3890$ & $0.619$ \\
+    Gatsby (51 units, linear)   & $0.2542$  & $0.4437$  & $0.6363$  & $\mathbf{0.9485}$ & $+0.1926$ & $+0.6943$ & $0.633$ \\
+    Achilles (88 units, circular) & $0.3154$ & $0.5802$ & $0.5802$ & $\mathbf{1.2147}$ & $+0.0000$ & $+0.8993$ & $0.368$ \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\textwidth]{fig1_directional_encoding}
+  \caption{\textbf{Direction-aware encoding on real CA1 recordings.} \textbf{(a)} Visited-track mask on the circular track (Achilles). The unlabeled middle panels show empirical and fitted (radial-basis GLM) spatial rate maps for three example neurons. \textbf{(c)} Held-out log-likelihood gains in all four rats from the directional basis and refractory history terms. \textbf{(d)} Weak agreement between Skaggs information and discrete MI across units (Spearman $\rho=0.224$).}
+  \label{fig:real_encoding}
+\end{figure}
+
+\subsection{Stage II: causal decoding has moderate typical error, informative uncertainty, and heavy error tails}
+With clean data (0~Hz), the clearest feature of the causal benchmark (Tables~\ref{tab:decoders_summary} and \ref{tab:decoders_persession}, Fig.~\ref{fig:real_decoders}) is how RMSE and median error tell different stories.
+
+\textit{Point accuracy versus tail behavior.} The causal MLP had the lowest mean RMSE ($50.45\pm17.84$~cm; $R^2=0.503$), but its median error was $25.12$~cm. The Bayesian MMSE filters reached almost the same RMSE (standard $51.23\pm19.64$~cm; noise-robust $51.91\pm20.49$~cm) with median errors of 16.02 and 17.87~cm, that is, 29--36\% lower than the MLP. All Bayesian MMSE variants had lower RMSE than the GRU ($58.02$~cm), Kalman filter ($57.51$~cm), ridge ($55.88$~cm), and Naive Bayes ($66.09$~cm), whose medians were $34.6$--$49.7$~cm. The MAP estimate gave the sharpest typical localization (median 10.53 and 11.23~cm) but higher RMSE (59.47 and 60.31~cm) because occasional jumps to a wrong mode are costly. Because $n=4$, none of these differences reaches significance (all $p\ge0.125$; Table~\ref{tab:decoders_summary}), and the ranking by RMSE is not consistent across animals: the MLP is best in Buddy, ridge in Cicero, and the Bayesian filters in Gatsby and Achilles (Table~\ref{tab:decoders_persession}). The large RMSE relative to the median (and relative to the 1.6~m track) indicates that a minority of bins with large errors dominates the average.
+
+\textit{Calibrated uncertainty.} Only the generative decoders provide a posterior. The 95\% HPD regions of the standard and noise-robust filters contained the true position in 91.1\% and 91.0\% of bins, slightly below the nominal level, and posterior spread tracked realized error monotonically (Spearman $\rho=0.651$ and $0.649$; Fig.~\ref{fig:real_decoders}d). Coverage is thus close to, but not exactly at, nominal. The discriminative baselines provide no comparable signal.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Stage II causal decoder benchmark on real CA1 data (4 rats; mean $\pm$ SD; 0~Hz noise). Dashes: no posterior available.}
+  \label{tab:decoders_summary}
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Decoder} & \textbf{RMSE (cm)} & \textbf{Median (cm)} & \textbf{$R^2$} & \textbf{95\% HPD cov.} & \textbf{Err--unc.\ $\rho$} & \textbf{Wilcoxon $p$ vs.\ NR-MMSE} \\
+    \midrule
+    NR-Bayes (MMSE) & $51.91\pm20.49$ & $17.87$ & $0.484$ & $91.0\%$ & $0.649$ & --- \\
+    Std.\ Bayes (MMSE) & $51.23\pm19.64$ & $16.02$ & $0.500$ & $\mathbf{91.1\%}$ & $\mathbf{0.651}$ & $0.250$ \\
+    NR-Bayes (MAP) & $60.31\pm21.26$ & $11.23$ & $0.305$ & $91.0\%$ & $0.317$ & $0.125$ \\
+    Std.\ Bayes (MAP) & $59.47\pm20.32$ & $\mathbf{10.53}$ & $0.325$ & $91.1\%$ & $0.318$ & $0.125$ \\
+    Naive Bayes (memoryless) & $66.09\pm17.81$ & $49.73$ & $0.157$ & $85.9\%$ & $0.533$ & $0.125$ \\
+    Causal GRU & $58.02\pm17.55$ & $34.61$ & $0.359$ & --- & --- & $0.250$ \\
+    Causal Kalman & $57.51\pm17.15$ & $35.51$ & $0.365$ & --- & --- & $0.125$ \\
+    Causal MLP & $\mathbf{50.45\pm17.84}$ & $25.12$ & $\mathbf{0.503}$ & --- & --- & $1.000$ \\
+    Causal ridge & $55.88\pm15.43$ & $38.86$ & $0.405$ & --- & --- & $0.375$ \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Per-animal causal decoding on real CA1 data, shown as RMSE / median error in cm ($R^2$).}
+  \label{tab:decoders_persession}
+  \footnotesize
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Rat (track)} & \textbf{NR-Bayes} & \textbf{Std.\ Bayes} & \textbf{GRU} & \textbf{Kalman} & \textbf{MLP} & \textbf{Ridge} \\
+    \midrule
+    Buddy (linear)    & 65.1 / 16.8 (0.52) & 64.9 / 16.8 (0.52) & 69.6 / 37.4 (0.45) & 68.1 / 39.5 (0.47) & \textbf{54.4} / 20.2 (0.66) & 68.7 / 47.3 (0.46) \\
+    Cicero (linear)   & 72.7 / 32.0 (0.14) & 70.3 / \textbf{24.7} (0.20) & 71.0 / 49.8 (0.18) & 73.8 / 40.4 (0.11) & 72.5 / 45.0 (0.15) & \textbf{66.8} / 41.7 (0.28) \\
+    Gatsby (linear)   & \textbf{41.0} / \textbf{9.4} (0.66) & \textbf{41.0} / \textbf{9.4} (0.66) & 58.3 / 32.6 (0.32) & 52.4 / 32.6 (0.45) & 45.1 / 18.4 (0.59) & 52.7 / 37.7 (0.44) \\
+    Achilles (circular) & \textbf{28.8} / \textbf{13.2} (0.62) & \textbf{28.8} / \textbf{13.2} (0.62) & 33.1 / 18.6 (0.49) & 35.7 / 29.6 (0.43) & 29.8 / 16.8 (0.61) & 35.4 / 28.7 (0.44) \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\textwidth]{fig2_decoder_benchmark}
+  \caption{\textbf{Causal decoder benchmark and uncertainty calibration on real CA1 data.} \textbf{(a)} A 20~s held-out trajectory reconstruction on the circular track (Achilles). \textbf{(b)} RMSE across animals (mean $\pm$ SD, $n=4$). \textbf{(c)} Empirical cumulative distribution of decoding errors. \textbf{(d)} Error--spread coupling of the posterior ($\rho=0.649$ averaged over animals; 91.0\% HPD coverage).}
+  \label{fig:real_decoders}
+\end{figure}
+
+\subsection{Stage II: a dead-zone gate restores robustness to unmodeled noise}
+\label{sec:noiseresults}
+The clearest separation between decoders appears when unmodeled spikes are added without retraining (Table~\ref{tab:noise}, Fig.~\ref{fig:real_noise}). On clean data the gate stayed nearly silent (mean $\hat\varepsilon_t=0.111$~Hz), and NR-Bayes cost little relative to the standard filter ($51.91$ versus $51.23$~cm RMSE; median $17.87$ versus $16.02$~cm). Once noise was added, $\hat\varepsilon_t$ followed the injected rate closely (Fig.~\ref{fig:real_noise}c), and NR-Bayes had the lowest RMSE at every elevated level:
+\begin{itemize}
+  \item \textbf{2~Hz:} $59.43\pm24.21$~cm, versus $67.81$~cm for the standard filter ($-8.38$~cm), $63.75$ for ridge, $67.70$ for Kalman, $72.53$ for GRU, and $75.29$ for MLP.
+  \item \textbf{5~Hz:} $64.16\pm24.68$~cm, which is $11.73$~cm below the standard filter ($75.89$~cm) and $23.06$~cm below the MLP ($87.22$~cm).
+  \item \textbf{10~Hz:} $67.77\pm21.16$~cm, which is $11.85$~cm below the standard filter ($79.62$), $25.02$ below the GRU ($92.79$), $26.77$ below ridge ($94.54$), $34.08$ below Kalman ($101.85$), and $34.80$ below the MLP ($102.57$).
+\end{itemize}
+NR-Bayes also reduced the spread across animals (for example $\pm21.16$ versus $\pm36.57$~cm at 10~Hz). The identical 5~Hz means of Kalman and MLP in Table~\ref{tab:noise} are a numerical coincidence ($87.2245$ versus $87.2241$~cm) with different per-animal values. The gain of NR-Bayes lies in RMSE, that is, in avoiding large errors: its median error under noise was not lower than that of the standard filter (for example $34.31$ versus $27.67$~cm at 2~Hz and $62.66$ versus $61.85$~cm at 10~Hz). The degradation of the discriminative models is consistent with their input statistics moving outside the training range, whereas the generative filter degrades more gracefully once its likelihood accounts for the extra rate. The comparison is made under a strict zero-retraining protocol and, in this first test, with noise that is homogeneous across units, which is the case the gate is built for. Stage III examines how much of the benefit depends on this.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Unmodeled background-spike stress test on real CA1 data (zero retraining; RMSE in cm, mean $\pm$ SD across 4 rats).}
+  \label{tab:noise}
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{ccccccc}
+    \toprule
+    \textbf{Noise (Hz)} & \textbf{NR-Bayes} & \textbf{Std.\ Bayes} & \textbf{GRU} & \textbf{Kalman} & \textbf{MLP} & \textbf{Ridge} \\
+    \midrule
+    0  & $51.91\pm20.49$ & $51.23\pm19.64$ & $58.02\pm17.55$ & $57.51\pm17.15$ & $\mathbf{50.45\pm17.84}$ & $55.88\pm15.43$ \\
+    2  & $\mathbf{59.43\pm24.21}$ & $67.81\pm33.33$ & $72.53\pm21.75$ & $67.70\pm26.07$ & $75.29\pm18.15$ & $63.75\pm18.70$ \\
+    5  & $\mathbf{64.16\pm24.68}$ & $75.89\pm38.76$ & $84.44\pm24.49$ & $87.22\pm45.76$ & $87.22\pm23.82$ & $77.52\pm28.92$ \\
+    10 & $\mathbf{67.77\pm21.16}$ & $79.62\pm36.57$ & $92.79\pm26.03$ & $101.85\pm47.23$ & $102.57\pm23.44$ & $94.54\pm37.89$ \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\textwidth]{fig4_noise_and_drift}
+  \caption{\textbf{Dead-zone gated NR-Bayes under unmodeled noise, and natural within-session drift (real CA1 data).} \textbf{(a)} RMSE as unmodeled noise increases from 0 to 10~Hz without retraining. \textbf{(b)} Change across chronological test quartiles $Q_1\to Q_4$. \textbf{(c)} Online estimate $\hat\varepsilon_t$ versus the injected rate, with negligible activation (0.111~Hz) at 0~Hz.}
+  \label{fig:real_noise}
+\end{figure}
+
+\subsection{Stage III: adaptivity, calibration, and localized contamination}
+\label{sec:stage3}
+\textit{A matched fixed floor is as good, but only when it matches.} Table~\ref{tab:ablation} and Fig.~\ref{fig:stage3}a compare the gate with constant floors. A constant floor was beneficial only when it was close to the true noise level: at 2~Hz the 2~Hz floor gave $59.08$~cm (NR-Bayes $59.43$~cm), and at 5~Hz the 5~Hz floor gave $63.39$~cm (NR-Bayes $64.16$~cm). At 10~Hz, where no floor matched, NR-Bayes ($67.77$~cm) was better than the largest floor ($70.80$~cm). The cost of a mismatched floor is also visible on clean data, where RMSE rose from $51.23$~cm (no floor) to $54.38$, $60.56$, and $70.60$~cm for floors of 0.5, 2.0, and 5.0~Hz, whereas NR-Bayes cost $0.68$~cm. The gate therefore does not outperform an oracle floor; its value is that it needs no knowledge of the noise level and does not pay for noise that is absent. The threshold $\kappa$ had little influence: on clean data, raising $\kappa$ from 0 to 2 lowered RMSE from $52.41$ to $51.75$~cm and mean $\hat\varepsilon$ from $0.202$ to $0.068$~Hz (coverage unchanged at $90.9$--$91.1\%$), and at 5~Hz all settings gave RMSE of $64.16$--$64.17$~cm and $\hat\varepsilon=4.955$~Hz.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Fixed-floor ablation and calibration under homogeneous noise on real CA1 data (4 rats; RMSE in cm / empirical 95\% HPD coverage in \%). Floors are constant excess rates in Hz.}
+  \label{tab:ablation}
+  \small
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Decoder} & \textbf{0 Hz} & \textbf{2 Hz} & \textbf{5 Hz} & \textbf{10 Hz} \\
+    \midrule
+    Std.\ Bayes (no floor) & $51.23$ / $91.1$ & $67.81$ / $78.3$ & $75.89$ / $55.8$ & $79.62$ / $34.4$ \\
+    Fixed floor 0.5 Hz & $54.38$ / $91.5$ & $62.87$ / $86.4$ & $72.31$ / $69.5$ & $77.23$ / $42.8$ \\
+    Fixed floor 2.0 Hz & $60.56$ / $90.0$ & $59.08$ / $91.3$ & $67.55$ / $83.6$ & $75.32$ / $59.5$ \\
+    Fixed floor 5.0 Hz & $70.60$ / $83.5$ & $65.38$ / $89.5$ & $63.39$ / $91.1$ & $70.80$ / $80.9$ \\
+    NR-Bayes (gate, $\kappa=1.5$) & $51.91$ / $91.0$ & $59.43$ / $91.9$ & $64.16$ / $93.0$ & $67.77$ / $94.0$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textit{Calibration is preserved under noise.} The standard filter became badly overconfident as noise increased: its 95\% regions contained the true position in only $78.3\%$, $55.8\%$, and $34.4\%$ of bins at 2, 5, and 10~Hz. With the gate, coverage stayed at $91.9\%$, $93.0\%$, and $94.0\%$ (Fig.~\ref{fig:stage3}b). The error--spread correlation declined moderately ($\rho=0.649$ at 0~Hz, $0.647$, $0.623$, and $0.535$ at 2, 5, and 10~Hz), so posterior spread remained informative but less sharply so at the highest noise level. This is the property that matters for a controller that gates its actions on uncertainty.
+
+\textit{Contamination confined to some units.} When only 20\% or 40\% of the units were contaminated (Tables~\ref{tab:hetero_rmse} and \ref{tab:hetero_cov}; Fig.~\ref{fig:stage3}c), the global gate lost much of its advantage at high noise, because a single shared $\hat\varepsilon_t$ raises the floor for clean units as well. At 20\% contamination and 20~Hz, for example, it reached $75.57$~cm compared with $80.49$~cm for the standard filter. The per-unit gate was the best decoder in RMSE at 10 and 20~Hz in both conditions ($55.58$ and $54.31$~cm with 20\% contaminated units; $59.64$ and $58.51$~cm with 40\%), with $93$--$94\%$ coverage, whereas at 5~Hz it was no better than the global gate or a 2~Hz floor. Its RMSE did not rise with the noise level but fell, which is consistent with strongly contaminated units becoming easier to identify and down-weight; we did not test this explanation directly. The per-unit gate also costs a little on clean data ($52.95\pm18.46$~cm, median $19.62$~cm, coverage $93.2\%$). Median errors of the Bayesian variants under heterogeneous noise are shown in Table~\ref{tab:hetero_cov}; as in the homogeneous case, the standard filter's median can be competitive at low noise.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{RMSE (cm) under noise confined to a random subset of units (4 rats, five random subsets per session). PU = NR-Bayes with per-unit gate, GL = NR-Bayes with global gate, Fix = fixed floor of 2~Hz, Std = standard Bayes.}
+  \label{tab:hetero_rmse}
+  \small
+  \begin{tabular}{llccccccc}
+    \toprule
+    \textbf{Units} & \textbf{Noise} & \textbf{PU} & \textbf{GL} & \textbf{Fix} & \textbf{Std} & \textbf{GRU} & \textbf{Ridge} & \textbf{MLP} \\
+    \midrule
+    20\% & 5 Hz  & $\mathbf{59.48}$ & $60.06$ & $62.05$ & $60.26$ & $68.51$ & $65.70$ & $73.70$ \\
+    20\% & 10 Hz & $\mathbf{55.58}$ & $64.90$ & $65.13$ & $73.31$ & $75.59$ & $75.66$ & $86.27$ \\
+    20\% & 20 Hz & $\mathbf{54.31}$ & $75.57$ & $77.08$ & $80.49$ & $87.66$ & $92.77$ & $103.02$ \\
+    40\% & 5 Hz  & $62.75$ & $61.79$ & $\mathbf{61.66}$ & $70.75$ & $73.93$ & $68.58$ & $79.29$ \\
+    40\% & 10 Hz & $\mathbf{59.64}$ & $70.47$ & $71.43$ & $76.81$ & $87.13$ & $93.43$ & $91.04$ \\
+    40\% & 20 Hz & $\mathbf{58.51}$ & $79.12$ & $82.48$ & $86.70$ & $90.79$ & $105.39$ & $110.43$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Median error (cm) / empirical 95\% HPD coverage (\%) of the Bayesian variants under noise confined to a subset of units (abbreviations as in Table~\ref{tab:hetero_rmse}).}
+  \label{tab:hetero_cov}
+  \small
+  \begin{tabular}{llcccc}
+    \toprule
+    \textbf{Units} & \textbf{Noise} & \textbf{PU} & \textbf{GL} & \textbf{Fix} & \textbf{Std} \\
+    \midrule
+    20\% & 5 Hz  & $23.95$ / $90.0$ & $27.74$ / $87.2$ & $30.91$ / $88.3$ & $22.36$ / $81.9$ \\
+    20\% & 10 Hz & $24.73$ / $93.3$ & $39.46$ / $85.7$ & $36.76$ / $84.2$ & $39.08$ / $65.4$ \\
+    20\% & 20 Hz & $26.09$ / $94.2$ & $58.90$ / $71.7$ & $55.67$ / $58.8$ & $58.52$ / $39.7$ \\
+    40\% & 5 Hz  & $29.53$ / $89.2$ & $35.94$ / $89.8$ & $32.72$ / $88.8$ & $32.21$ / $72.4$ \\
+    40\% & 10 Hz & $32.43$ / $92.6$ & $52.97$ / $84.8$ & $44.61$ / $76.1$ & $48.68$ / $54.4$ \\
+    40\% & 20 Hz & $39.65$ / $94.4$ & $70.01$ / $76.3$ & $67.76$ / $45.3$ & $69.84$ / $28.4$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\textwidth]{fig5_stage3_ablation_and_hpd}
+  \caption{\textbf{Stage III ablations and robustness checks on real CA1 data.} \textbf{(a)} Fixed-floor ablation: RMSE of constant floors versus the gated NR-Bayes across noise levels. \textbf{(b)} Empirical 95\% HPD coverage under homogeneous noise from 0 to 10~Hz. \textbf{(c)} RMSE when 40\% of the units are contaminated.}
+  \label{fig:stage3}
+\end{figure}
+
+\subsection{Stage II: coverage-aware pruning trades tail risk for typical accuracy}
+We next asked whether choosing neurons for coverage helps when only a fraction can be kept (Table~\ref{tab:pruning}, Fig.~\ref{fig:real_pruning}). Both SFI-Pruning and greedy Skaggs ranking clearly beat random and reverse-MI selection in median error at every budget below 100\%; in RMSE the advantage over random selection was small (roughly 1--4~cm for SFI-Pruning, and up to 8~cm for greedy Skaggs at 20\% retention). The two informed strategies differed in a consistent way.
+
+\textit{Median error and coverage.} SFI-Pruning gave lower median error than greedy Skaggs at 60\% ($18.60$ versus $19.30$~cm), 40\% ($23.37$ versus $28.77$~cm, a $5.40$~cm advantage), and 20\% retention ($41.74$ versus $42.73$~cm; a difference of about 1~cm). At 20\% retention in the circular-track session ($k=18$ of 88 units), SFI-Pruning raised aggregate Fisher information in the worst-covered visited states by roughly 6--10 times relative to greedy Skaggs (Fig.~\ref{fig:real_pruning}c).
+
+\textit{RMSE.} At 80\% retention SFI-Pruning had lower RMSE ($51.75$ versus $53.04$~cm), but at 60\%, 40\%, and 20\% greedy Skaggs had the lower RMSE, most clearly at 20\% ($58.89$ versus $63.90$~cm). One interpretation is that greedy Skaggs favors high-rate cells that suppress rare, large posterior jumps, whereas SFI-Pruning favors uniform Fisher coverage. We did not test this explanation directly.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Neuron-pruning benchmark on real CA1 data (4 rats; mean RMSE / median error in cm; bold = best of the four strategies for that metric, ties ignored).}
+  \label{tab:pruning}
+  \small
+  \begin{tabularx}{\linewidth}{cXXXX}
+    \toprule
+    \textbf{Retained} & \textbf{SFI-Pruning} & \textbf{Greedy Skaggs MI} & \textbf{Random} & \textbf{Reverse-MI} \\
+    \midrule
+    100\% & $51.23$ / $16.02$ & $51.23$ / $16.02$ & $51.23$ / $16.02$ & $51.23$ / $16.02$ \\
+    80\%  & $\mathbf{51.75}$ / $16.80$ & $53.04$ / $\mathbf{16.65}$ & $53.39$ / $21.33$ & $58.71$ / $25.78$ \\
+    60\%  & $54.99$ / $\mathbf{18.60}$ & $\mathbf{52.36}$ / $19.30$ & $55.87$ / $26.51$ & $65.93$ / $44.62$ \\
+    40\%  & $56.47$ / $\mathbf{23.37}$ & $\mathbf{55.89}$ / $28.77$ & $60.61$ / $39.87$ & $73.82$ / $62.37$ \\
+    20\%  & $63.90$ / $\mathbf{41.74}$ & $\mathbf{58.89}$ / $42.73$ & $67.07$ / $57.12$ & $75.04$ / $75.36$ \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\textwidth]{fig3_coverage_pruning}
+  \caption{\textbf{SFI-Pruning on real CA1 data.} \textbf{(a--b)} Held-out RMSE and median error from 100\% to 20\% retention (4 rats; mean $\pm$ SD). \textbf{(c)} Sorted aggregate Fisher information over visited states at 20\% retention in one session (Achilles, $k=18$): 6--10 times higher worst-case coverage than greedy Skaggs.}
+  \label{fig:real_pruning}
+\end{figure}
+
+\subsection{Stage II: natural within-session drift}
+Across chronological test quartiles, both Bayesian filters ($53.29\to54.74$~cm for NR-Bayes; $53.13\to54.42$~cm for the standard filter) and the MLP ($51.39\to52.16$~cm) stayed nearly flat, whereas the GRU ($55.29\to61.62$~cm) and ridge ($54.76\to59.24$~cm) degraded more toward the end (Table~\ref{tab:drift}). Because this is change within a single session and is not tested statistically, we regard it as a qualitative observation and not as evidence about long-term representational drift.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Natural within-session change across chronological test quartiles (mean RMSE in cm, 4 rats).}
+  \label{tab:drift}
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{ccccccc}
+    \toprule
+    \textbf{Quartile} & \textbf{NR-Bayes} & \textbf{Std.\ Bayes} & \textbf{GRU} & \textbf{Kalman} & \textbf{MLP} & \textbf{Ridge} \\
+    \midrule
+    $Q_1$ (early) & $53.29$ & $53.13$ & $55.29$ & $56.78$ & $\mathbf{51.39}$ & $54.76$ \\
+    $Q_2$ & $48.27$ & $\mathbf{46.59}$ & $55.62$ & $55.78$ & $47.59$ & $54.07$ \\
+    $Q_3$ & $49.46$ & $\mathbf{48.89}$ & $58.58$ & $57.59$ & $49.67$ & $54.84$ \\
+    $Q_4$ (late) & $54.74$ & $54.42$ & $61.62$ & $59.33$ & $\mathbf{52.16}$ & $59.24$ \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+% ============================================================================
+% 5. DISCUSSION
+% ============================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{What the three stages show together}
+The synthetic stage established that the two failure modes are real and explicable when the generating process is known. The real-data stage then asked which of the corresponding remedies survive contact with recordings, and Stage III asked what the noise benefit depends on. The answers differ. The noise correction transferred well: a single interpretable scalar, estimated online from the population rate, lowered the error of the standard filter by about 12~cm at 5 and 10~Hz, kept NR-Bayes ahead of every baseline in RMSE at every elevated noise level, and preserved credible-region coverage that the standard filter lost, at a cost of about 0.7~cm RMSE on clean data. The pruning result was more qualified. The coverage gaps that made greedy MI worse than random in simulation were not mirrored by a collapse of greedy Skaggs selection on real data, where greedy Skaggs remained a strong heuristic for tail error. What SFI-Pruning offered instead was better worst-case coverage and better median accuracy at moderate-to-severe pruning, in exchange for a higher RMSE at the most severe budgets.
+
+\subsection{Why the exact filter fails, and why the gate works}
+An exact Poisson update multiplies per-neuron likelihoods, so one spike from a unit that should be silent at the true position can reduce that position's posterior weight by orders of magnitude. A constant additive rate removes that penalty at the source: with a nonzero floor, a stray spike is no longer evidence against the true location. Discriminative networks fail for a different reason. Their mapping from spike counts to position was fitted under a particular input distribution, and added spikes shift that distribution (the MLP and GRU reached 102.57 and 92.79~cm at 10~Hz). The gate is deliberately conservative: it only acts once the population rate leaves the range seen in training, which is why it leaves clean performance almost unchanged.
+
+The first test used noise that was homogeneous across units, which is exactly the contamination model the gate assumes, and Stage III was designed to probe this. Three results qualify the picture. First, a fixed floor equal to the true noise level performed about as well as the gate, so the gate does not beat a well-informed constant; its advantage is that it needs no knowledge of the noise level and no floor is paid for when noise is absent. Second, the gate reduces RMSE but not median error under noise: it mainly prevents the large jumps that dominate squared error, and it keeps the posterior honest. Third, when only a subset of units was contaminated, the single shared scalar was insufficient at high noise, and a per-unit gate was needed. The per-unit gate in effect identifies and down-weights corrupted channels, which also explains why its error did not grow with the noise level. Contamination that is bursty or correlated with behavior, rather than stationary and additive, remains untested (see Limitations).
+
+\subsection{Reading the pruning trade-off}
+The Fisher-information objective protects against a specific risk, namely regions of the environment in which no selected unit is informative. In a safety-oriented closed loop, where it matters that the decoder is not blind in some locations, higher worst-case coverage and lower median error may be worth a higher RMSE. In applications where average squared error is the quantity of interest, greedy Skaggs ranking remains competitive or better. Because the coverage evidence in Fig.~\ref{fig:real_pruning}c comes from a single session, it should be regarded as an illustration of the mechanism and not as a general quantitative result.
+
+\subsection{Limitations}
+\label{sec:limits}
+\textit{Sample size.} The real-data cohort is four animals, three on a linear track and one on a circular track. This protects against pseudo-replication but limits power: with $n=4$ the smallest two-sided Wilcoxon $p$ is $0.125$, so none of the decoder comparisons on real data can be statistically significant, and per-animal rankings vary. The encoding $p$-values are computed over units and do not account for clustering within animals.
+
+\textit{Novel-maze recordings.} The DANDI:000044 sessions were recorded as rats explored a novel maze. Place fields may therefore still be forming during the session, and CA1 representations are known to drift within a day in an experience-dependent way \citep{khatib2023active,geva2023time}, which would make a chronological train/test split harder for every decoder. This may partly explain why absolute errors are large relative to the 1.6~m track and why one animal (Cicero) is a clear outlier, with $R^2$ of only $0.11$--$0.28$ for every decoder. We did not test this explanation, and recordings from stable environments would show whether the relative ordering of decoders persists.
+
+\textit{Noise model and baselines.} All injected noise was stationary, additive, and Poisson, even when confined to a subset of units. Real contamination can be bursty, correlated across channels, or tied to behavior, and a gate based on population or single-unit rate would not necessarily detect it. The discriminative baselines were evaluated under strict zero retraining; they were not trained with noise augmentation or input normalization, which would likely narrow their gap. The comparison thus answers a deployment question (what happens when conditions change after fitting) and not an upper bound on discriminative robustness. The heterogeneous-noise results are averages over five random subsets per session and four animals, and the apparent improvement of the per-unit gate with increasing noise is an observation whose mechanism we did not test.
+
+\textit{Calibration and scope.} On clean data the 95\% regions achieved 91\% coverage, slightly below nominal; under noise the gated filter was close to or slightly above nominal, but the error--spread correlation weakened at 10~Hz. The update uses a spike-count cap and log-likelihood clipping, and we did not separate their contribution from that of the gate. We did not measure online latency on target hardware. Finally, we did not test long-term (multi-day) drift, which would need chronic recordings and a combination of our filter with alignment methods \citep{degenhart2020stabilization}.
+
+\subsection{Practical implications}
+For a strictly causal hippocampal decoder that must report uncertainty, the findings suggest a simple recipe: a direction-aware, regularized spatial rate-map model (spike history is informative for encoding but was not used in decoding here); a visited-state mask; Bayesian MMSE filtering with a calibrated temperature; and the dead-zone gate (global when contamination is spread across units, per-unit when it may be confined to some channels) whenever contamination of unknown size is plausible. When neuron budgets are tight, coverage-aware selection is a useful option if uniform spatial coverage and median performance are prioritized, while greedy information ranking remains a competitive choice for average error.
+
+% ============================================================================
+% 6. CONCLUSIONS
+% ============================================================================
+\section{Conclusions}
+Two practical failure modes of real-time Bayesian hippocampal decoding, unmodeled background spikes and unsuitable neuron selection under budget limits, can be diagnosed with ground truth and addressed without retraining. A dead-zone gated, contaminated-Poisson likelihood gave the largest and most consistent benefit on real CA1 data, recovering about 12~cm of the error lost to 5--10~Hz of background noise and keeping credible-region coverage near nominal under noise, where the standard filter fell to 34--56\% at 5--10~Hz. A fixed floor matched to the noise level performed comparably, so the gate's advantage is adaptivity, and a per-unit variant was needed when contamination affected only some units. Coverage-aware neuron selection improved worst-case coverage and median error, but traded away some average error, so the choice between selection criteria should follow the application. The comparisons rest on four animals and are descriptive; broader cohorts, stable-environment recordings, and non-stationary or bursty contamination are the next tests.
+
+% ============================================================================
+% DECLARATIONS
+% ============================================================================
+\section*{Declarations}
+\noindent\textbf{Funding:} No external funding was received for this study.
+
+\noindent\textbf{Competing interests:} The author declares no competing financial or non-financial interests.
+
+\noindent\textbf{Ethics approval:} This study analyzed publicly archived recordings from a previously published dataset \citep{grosmark2016diversity,grosmark2021dandi}; no new animal experiments were performed. Experimental procedures for the original recordings are described by the data providers.
+
+\noindent\textbf{Consent to participate / publish:} Not applicable.
+
+\noindent\textbf{Data availability:} The recordings are available from the DANDI Archive under accession DANDI:000044 (version 0.210812.1516; \url{https://dandiarchive.org/dandiset/000044/0.210812.1516}).
+
+\noindent\textbf{Code availability:} The code for the simulations, data streaming, decoding, and figure generation is available at \url{https://github.com/alitkbbl/Neural-GPS}.
+
+\noindent\textbf{Author contributions:} A.T. conceived and designed the study, implemented the methods, performed the analyses, and wrote the manuscript.
+
+% ============================================================================
+% REFERENCES
+% ============================================================================
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+% ============================================================================
+% SUPPLEMENTARY MATERIAL
+% ============================================================================
+\clearpage
+\appendix
+\section*{Online Resource 1: Intrinsic manifold geometry (descriptive)}
+\renewcommand{\thefigure}{S\arabic{figure}}
+\setcounter{figure}{0}
+
+As a descriptive complement to the decoding analysis, we examined the low-dimensional geometry of CA1 population responses with linear principal component analysis (PCA) and nonlinear geodesic Isomap \citep{tenenbaum2000global}. In a Stage I simulation (seed 0), two-dimensional Isomap recovered the arena more faithfully than PCA (trustworthiness $0.9827$ versus $0.9264$; pairwise-distance Spearman $\rho=0.9359$ versus $0.7106$; Procrustes disparity $0.0445$ versus $0.2036$; the top two principal components explained $34.06\%$ of variance). In the circular-track recording (Achilles, 88 units; Fig.~\ref{fig:supp_manifold}), Isomap again outperformed PCA on every metric, though the margins were small (trustworthiness $0.719$ versus $0.688$; $\rho=0.359$ versus $0.292$; Procrustes disparity $0.523$ versus $0.654$; top two components explained $11.4\%$ of variance). The geometry is consistent with the ring topology of the track, but the weak absolute values mean this analysis is illustrative only.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figS1_supplementary_manifold}
+  \caption{\textbf{Intrinsic manifold analysis of circular-track CA1 data (Achilles, 88 units).} Isomap recovers the ring topology with higher trustworthiness (0.719 versus 0.688), stronger distance preservation ($\rho=0.359$ versus $0.292$), and lower Procrustes disparity (0.523 versus 0.654) than PCA.}
+  \label{fig:supp_manifold}
+\end{figure}
+
+\end{document}

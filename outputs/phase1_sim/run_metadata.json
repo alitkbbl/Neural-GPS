@@ -1,0 +1,20 @@
+{
+  "total_runtime_s": 357.8895583152771,
+  "timings_s": {
+    "pipeline": 348.5607898235321,
+    "figures": 9.263985395431519
+  },
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "output_dir": "neural_gps_phase1_outputs"
+}
